@@ -2,6 +2,13 @@ import json
 import os
 
 
+def _default_processed_output_path(output_file: str) -> str:
+    base, ext = os.path.splitext(output_file)
+    if ext.lower() == ".csv":
+        return f"{base}.processed.csv"
+    return f"{output_file}.processed.csv"
+
+
 def _apply_stats_defaults(config: dict) -> None:
     stats = config.get("stats")
     if stats is None:
@@ -28,6 +35,13 @@ def _apply_stats_defaults(config: dict) -> None:
     stats.setdefault("normalized_output_csv", "")
 
 
+def _apply_run_defaults(config: dict) -> None:
+    run = config.get("run")
+    if not isinstance(run, dict):
+        return
+    run.setdefault("retry_failed_on_resume", False)
+
+
 def _extract_annotation_config(raw_config: dict) -> dict:
     annotation_section = raw_config.get("annotation")
     if annotation_section is None:
@@ -45,12 +59,24 @@ def load_config(path: str) -> dict:
 
     config = _extract_annotation_config(raw_config)
     _apply_stats_defaults(config)
+    _apply_run_defaults(config)
 
     config["_config_path"] = config_path
     config["_config_dir"] = config_dir
     for key in ["input_file", "output_file", "failure_file"]:
         if key in config and not os.path.isabs(config[key]):
             config[key] = os.path.abspath(os.path.join(config_dir, config[key]))
+
+    processed_file = str(config.get("processed_file", "")).strip()
+    if processed_file:
+        if not os.path.isabs(processed_file):
+            config["processed_file"] = os.path.abspath(os.path.join(config_dir, processed_file))
+    else:
+        if "output_file" in config:
+            config["processed_file"] = _default_processed_output_path(config["output_file"])
+        else:
+            config["processed_file"] = ""
+
     normalized_output = str(config.get("stats", {}).get("normalized_output_csv", "")).strip()
     if normalized_output and not os.path.isabs(normalized_output):
         config["stats"]["normalized_output_csv"] = os.path.abspath(os.path.join(config_dir, normalized_output))

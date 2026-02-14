@@ -25,7 +25,12 @@ def run_annotation(config_path: str = CONFIG_FILE, input_file_override: str = ""
         raise SystemExit(1) from exc
 
     annotator = DeepSeekAnnotator(config["api"], api_key, logger)
-    checkpoint_store = CheckpointStore(config["output_file"], config["failure_file"], logger)
+    checkpoint_store = CheckpointStore(
+        config["output_file"],
+        config["failure_file"],
+        logger,
+        processed_file=config.get("processed_file", ""),
+    )
     pipeline = AnnotationPipeline(config, annotator, checkpoint_store, logger)
 
     try:

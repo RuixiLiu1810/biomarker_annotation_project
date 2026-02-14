@@ -181,7 +181,29 @@ class DeepSeekAnnotator:
                     }
 
                 response.raise_for_status()
-                content = response.json().get("choices", [{}])[0].get("message", {}).get("content", "")
+                try:
+                    payload_data = response.json()
+                except ValueError as exc:
+                    return {
+                        "success": False,
+                        "content": response.text[:500],
+                        "error_type": "api_invalid_json",
+                        "status_code": status_code,
+                        "retry_count": retry_count,
+                        "error_detail": str(exc),
+                    }
+
+                choices = payload_data.get("choices", [])
+                if not isinstance(choices, list) or not choices:
+                    return {
+                        "success": False,
+                        "content": str(payload_data)[:500],
+                        "error_type": "api_invalid_schema",
+                        "status_code": status_code,
+                        "retry_count": retry_count,
+                        "error_detail": "响应缺少 choices 列表",
+                    }
+                content = str(choices[0].get("message", {}).get("content", ""))
                 return {
                     "success": True,
                     "content": content,

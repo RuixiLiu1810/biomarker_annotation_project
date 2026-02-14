@@ -13,13 +13,16 @@
       "abstract_column": "Abstract",
       "fill_only_missing": true,
       "batch_size": 100,
-      "sleep_seconds": 0.34
+      "sleep_seconds": 0.34,
+      "request_max_retries": 2,
+      "retry_backoff_seconds": 1.0
     }
   },
   "annotation": {
     "input_file": "./csv-myopiaORne-set.csv",
     "output_file": "output/biomarker_data.csv",
     "failure_file": "output/biomarker_data.failures.csv",
+    "processed_file": "output/biomarker_data.processed.csv",
     "abstract_column": "Abstract",
     "api": {
       "url": "https://api.deepseek.com/v1/chat/completions",
@@ -36,7 +39,8 @@
     "run": {
       "sleep_seconds": 1.0,
       "save_every": 50,
-      "resume": true
+      "resume": true,
+      "retry_failed_on_resume": false
     },
     "stats": {
       "enabled": true,

@@ -33,16 +33,36 @@ def parse_biomarker_response(raw_text: str) -> Tuple[List[dict], Optional[str]]:
     for candidate in candidates:
         try:
             data = json.loads(candidate)
-            items = data.get("biomarkers", [])
-            if isinstance(items, list):
-                return items, None
-            return [], "JSON中 biomarkers 字段不是列表"
+            if isinstance(data, dict):
+                items = data.get("biomarkers", [])
+                if isinstance(items, list):
+                    return items, None
+                return [], "JSON中 biomarkers 字段不是列表"
+            if isinstance(data, list):
+                return data, None
+            return [], "JSON顶层结构必须是对象或列表"
         except json.JSONDecodeError:
             continue
     return [], "无法解析有效JSON"
 
 
 def normalize_biomarkers(items: List[dict], allowed_types: Set[str], drop_empty_fields: bool) -> Tuple[List[dict], int]:
+    def canonicalize_type(value: str) -> str:
+        return str(value).strip().replace("-", "_").replace(" ", "_").lower()
+
+    type_aliases = {
+        "cytokines": "cytokine",
+        "inflammation": "inflammatory",
+        "tumormarker": "tumor_marker",
+        "tumormarkers": "tumor_marker",
+        "microrna": "microrna",
+        "mi_rna": "microrna",
+        "mirna": "microrna",
+    }
+
+    allowed_lookup = {canonicalize_type(item): item for item in allowed_types}
+    fallback_type = allowed_lookup.get("other", "other")
+
     normalized = []
     seen = set()
     filtered = 0
@@ -55,7 +75,9 @@ def normalize_biomarkers(items: List[dict], allowed_types: Set[str], drop_empty_
         name = str(item.get("name", "")).strip()
         sentence = str(item.get("sentence", "")).strip()
         raw_type = str(item.get("type", "other")).strip()
-        biomarker_type = raw_type if raw_type in allowed_types else "other"
+        normalized_type_key = canonicalize_type(raw_type)
+        normalized_type_key = type_aliases.get(normalized_type_key, normalized_type_key)
+        biomarker_type = allowed_lookup.get(normalized_type_key, fallback_type)
 
         if drop_empty_fields and (not name or not sentence):
             filtered += 1

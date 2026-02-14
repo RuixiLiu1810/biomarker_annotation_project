@@ -49,11 +49,15 @@ pip install -r requirement.txt
 - `pipeline.fetch_mode`: `pmid_csv` 或 `query`
 - `pipeline.input_csv`: `pmid_csv` 模式输入文件
 - `pipeline.output_csv`: Fetch 输出（默认 `output/abstract_filled.csv`）
+- `pipeline.pubmed.request_max_retries`: PubMed 批次请求最大重试次数
+- `pipeline.pubmed.retry_backoff_seconds`: PubMed 重试退避基数（秒）
 - `annotation.input_file`: 标注输入文件
 - `annotation.output_file`: 标注输出（默认 `output/biomarker_data.csv`）
 - `annotation.failure_file`: 失败记录输出
+- `annotation.processed_file`: 输入级处理状态 checkpoint（默认 `output/biomarker_data.processed.csv`）
+- `annotation.run.retry_failed_on_resume`: `resume=true` 时是否重试历史失败记录（默认 `false`）
 - `annotation.stats.enabled`: 是否执行统计
-- `annotation.stats.skip_annotation_if_output_exists`: 若输出已存在则跳过识别
+- `annotation.stats.skip_annotation_if_output_exists`: 仅当当前输入签名已有历史结果时跳过识别
 - `annotation.stats.normalize_with_deepseek`: 统计前是否 normalize
 - `annotation.stats.normalized_output_csv`: normalize 后 CSV 路径
 
@@ -97,21 +101,27 @@ python3 run_pipeline.py --mode annotate
 - `output/abstract_filled.csv`
 - `output/biomarker_data.csv`
 - `output/biomarker_data.failures.csv`
+- `output/biomarker_data.processed.csv`
 - `output/biomarker_data.normalized.csv`
 - `output/biomarker_data.biomarker_stats.csv`
 
 字段说明：
 
 - `biomarker_data.csv`：
-  `source_row_id,text,biomarker,label,original_abstract,api_retry_count`
+  `source_row_id,text,biomarker,label,original_abstract,api_retry_count,input_signature`
 - `biomarker_data.failures.csv`：
-  `source_row_id,error_type,error_detail,status_code,retry_count,raw_excerpt`
+  `source_row_id,error_type,error_detail,status_code,retry_count,raw_excerpt,input_signature`
+- `biomarker_data.processed.csv`：
+  `source_row_id,status,input_signature`
 - `biomarker_data.biomarker_stats.csv`：
   `biomarker,article_count`
 
 ## 关键行为
 
-- 若 `output/biomarker_data.csv` 已存在且非空，且 `skip_annotation_if_output_exists=true`，会跳过识别并直接统计。
+- 若 `output/biomarker_data.csv` 已存在且非空，且 `skip_annotation_if_output_exists=true`，仅当当前输入签名已有历史处理记录时会跳过识别并直接统计。
+- `resume=true` 时会按 `input_signature` 隔离断点，避免跨输入文件误跳过。
+- `resume=true` 且 `retry_failed_on_resume=false` 时，会跳过历史已处理记录（包括失败、空摘要、无实体），避免重复调用 API。
+- `resume=true` 且 `retry_failed_on_resume=true` 时，仅重试历史失败记录，其它已处理记录会继续跳过。
 - 若 normalize 失败（如网络异常或 JSON 解析失败），会回退原值，仍生成 normalized CSV 并继续统计。
 - normalize 过程在 `biomarker_normalizer.py` 模块化实现，支持拆小批次重试。
 

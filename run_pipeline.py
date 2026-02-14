@@ -57,6 +57,8 @@ def _run_fetch_step(config: dict) -> Tuple[dict, str]:
             output_file=config["output_csv"],
             batch_size=int(pubmed.get("batch_size", 100)),
             sleep_seconds=float(pubmed.get("sleep_seconds", 0.34)),
+            request_max_retries=int(pubmed.get("request_max_retries", 2)),
+            retry_backoff_seconds=float(pubmed.get("retry_backoff_seconds", 1.0)),
         )
         return result, config["output_csv"]
 
@@ -70,10 +72,44 @@ def _run_fetch_step(config: dict) -> Tuple[dict, str]:
             fill_only_missing=bool(pubmed.get("fill_only_missing", True)),
             batch_size=int(pubmed.get("batch_size", 100)),
             sleep_seconds=float(pubmed.get("sleep_seconds", 0.34)),
+            request_max_retries=int(pubmed.get("request_max_retries", 2)),
+            retry_backoff_seconds=float(pubmed.get("retry_backoff_seconds", 1.0)),
         )
         return result, config["output_csv"]
 
     raise ValueError(f"不支持的 fetch_mode: {mode}")
+
+
+def _existing_output_matches_current_input(annotation_config: dict, input_file_override: str = "") -> bool:
+    from annotation_pipeline import _build_input_signature
+    from checkpoint_store import CheckpointStore
+
+    input_file = os.path.abspath(input_file_override) if input_file_override else annotation_config["input_file"]
+    input_signature = _build_input_signature(input_file, annotation_config["abstract_column"])
+    checkpoint_store = CheckpointStore(
+        annotation_config["output_file"],
+        annotation_config["failure_file"],
+        logger,
+        processed_file=annotation_config.get("processed_file", ""),
+    )
+    processed_indices = checkpoint_store.load_processed_indices(input_signature=input_signature, include_failed=True)
+    return bool(processed_indices)
+
+
+def _has_retryable_failures_for_current_input(annotation_config: dict, input_file_override: str = "") -> bool:
+    from annotation_pipeline import _build_input_signature
+    from checkpoint_store import CheckpointStore
+
+    input_file = os.path.abspath(input_file_override) if input_file_override else annotation_config["input_file"]
+    input_signature = _build_input_signature(input_file, annotation_config["abstract_column"])
+    checkpoint_store = CheckpointStore(
+        annotation_config["output_file"],
+        annotation_config["failure_file"],
+        logger,
+        processed_file=annotation_config.get("processed_file", ""),
+    )
+    failed_indices = checkpoint_store.load_failed_indices(input_signature=input_signature)
+    return bool(failed_indices)
 
 
 def _run_annotation_step(annotation_config_path: str, input_file_override: str = "") -> None:
@@ -92,33 +128,46 @@ def _run_annotation_step(annotation_config_path: str, input_file_override: str =
     normalized_output_csv = str(stats_config.get("normalized_output_csv", "")).strip()
     _ensure_parent_dir(annotation_config["output_file"])
     _ensure_parent_dir(annotation_config["failure_file"])
+    _ensure_parent_dir(annotation_config.get("processed_file", ""))
     if normalized_output_csv:
         _ensure_parent_dir(normalized_output_csv)
 
     output_file = annotation_config["output_file"]
     if skip_if_output_exists and os.path.exists(output_file) and os.path.getsize(output_file) > 0:
-        logger.info("检测到现有训练集，跳过 biomarker 标注: %s", output_file)
-        if stats_enabled:
-            stats_api_key = ""
-            if normalize_with_deepseek:
-                try:
-                    stats_api_key = resolve_api_key(annotation_config)
-                except Exception as exc:
-                    logger.warning("DeepSeek normalize已启用但无法获取API Key，回退原始名称统计: %s", exc)
-            log_top_biomarkers(
-                output_file,
-                logger,
-                top_n=top_n,
-                enable_deepseek_normalize=normalize_with_deepseek and bool(stats_api_key),
-                annotation_api_config=annotation_config.get("api"),
-                api_key=stats_api_key,
-                normalize_batch_size=normalize_batch_size,
-                normalize_sleep_seconds=normalize_sleep_seconds,
-                normalized_output_csv=normalized_output_csv,
+        if _existing_output_matches_current_input(annotation_config, input_file_override=input_file_override):
+            run_config = annotation_config.get("run", {})
+            should_retry_failures = bool(run_config.get("resume", False)) and bool(
+                run_config.get("retry_failed_on_resume", False)
             )
-        else:
-            logger.info("已根据配置关闭 biomarker 频次统计。")
-        return
+            if should_retry_failures and _has_retryable_failures_for_current_input(
+                annotation_config,
+                input_file_override=input_file_override,
+            ):
+                logger.info("当前输入存在历史失败记录且已启用失败重试，不跳过 biomarker 标注")
+            else:
+                logger.info("检测到当前输入签名已有训练集，跳过 biomarker 标注: %s", output_file)
+                if stats_enabled:
+                    stats_api_key = ""
+                    if normalize_with_deepseek:
+                        try:
+                            stats_api_key = resolve_api_key(annotation_config)
+                        except Exception as exc:
+                            logger.warning("DeepSeek normalize已启用但无法获取API Key，回退原始名称统计: %s", exc)
+                    log_top_biomarkers(
+                        output_file,
+                        logger,
+                        top_n=top_n,
+                        enable_deepseek_normalize=normalize_with_deepseek and bool(stats_api_key),
+                        annotation_api_config=annotation_config.get("api"),
+                        api_key=stats_api_key,
+                        normalize_batch_size=normalize_batch_size,
+                        normalize_sleep_seconds=normalize_sleep_seconds,
+                        normalized_output_csv=normalized_output_csv,
+                    )
+                else:
+                    logger.info("已根据配置关闭 biomarker 频次统计。")
+                return
+        logger.info("检测到现有训练集但输入签名不匹配，继续执行 biomarker 标注: %s", output_file)
 
     counters, loaded_config = run_annotation(annotation_config_path, input_file_override=input_file_override)
     logger.info("标注完成: %s", counters)
@@ -135,7 +184,7 @@ def _run_all_mode(config: dict) -> None:
         fetch_result, fetch_output = _run_fetch_step(config)
         logger.info("Abstract步骤完成: %s", fetch_result)
     else:
-        fetch_output = config.get("input_csv", "")
+        fetch_output = ""
         logger.info("Step 1/%s: 跳过 Abstract 步骤", total_steps)
 
     annotation_config_path = _resolve_annotation_config("", config)

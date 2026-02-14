@@ -36,12 +36,17 @@ def count_biomarkers_by_document(training_csv: str, normalize_mapping: Optional[
     if "biomarker" not in result_df.columns:
         raise ValueError("输出文件缺少列: biomarker")
 
-    group_column = "source_row_id" if "source_row_id" in result_df.columns else "original_abstract"
-    if group_column not in result_df.columns:
+    if "input_signature" in result_df.columns and "source_row_id" in result_df.columns:
+        group_columns = ["input_signature", "source_row_id"]
+    elif "source_row_id" in result_df.columns:
+        group_columns = ["source_row_id"]
+    elif "original_abstract" in result_df.columns:
+        group_columns = ["original_abstract"]
+    else:
         raise ValueError("输出文件缺少列: source_row_id 或 original_abstract")
 
     biomarker_counts: Dict[str, int] = {}
-    grouped = result_df.groupby(group_column, dropna=False)["biomarker"].agg(list).reset_index()
+    grouped = result_df.groupby(group_columns, dropna=False)["biomarker"].agg(list).reset_index()
 
     for _, row in grouped.iterrows():
         unique_biomarkers = set()
