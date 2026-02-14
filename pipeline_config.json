@@ -1,0 +1,65 @@
+{
+  "pipeline": {
+    "enable_fetch_abstract": true,
+    "enable_annotation": true,
+    "fetch_mode": "pmid_csv",
+    "input_csv": "../csv-myopiaORne-set.csv",
+    "output_csv": "output/abstract_filled.csv",
+    "pubmed": {
+      "email": "your_email@example.com",
+      "search_term": "biomarker AND cytokine",
+      "max_results": 5000,
+      "pmid_column": "PMID",
+      "abstract_column": "Abstract",
+      "fill_only_missing": true,
+      "batch_size": 100,
+      "sleep_seconds": 0.34
+    }
+  },
+  "annotation": {
+    "input_file": "../csv-myopiaORne-set.csv",
+    "output_file": "output/biomarker_data.csv",
+    "failure_file": "output/biomarker_data.failures.csv",
+    "abstract_column": "Abstract",
+    "api": {
+      "url": "https://api.deepseek.com/v1/chat/completions",
+      "model": "deepseek-chat",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "api_key": "sk-70793b5050ea4f0baf9c6b326f3ee46d",
+      "timeout_seconds": 45,
+      "max_retries": 5,
+      "base_backoff_seconds": 1.0,
+      "max_backoff_seconds": 20.0,
+      "temperature": 0.1,
+      "max_tokens": 1000
+    },
+    "run": {
+      "sleep_seconds": 1.0,
+      "save_every": 50,
+      "resume": true
+    },
+    "stats": {
+      "enabled": true,
+      "top_n": 20,
+      "skip_annotation_if_output_exists": true,
+      "normalize_with_deepseek": true,
+      "normalize_batch_size": 30,
+      "normalize_sleep_seconds": 0.0,
+      "normalized_output_csv": "output/biomarker_data.normalized.csv"
+    },
+    "validation": {
+      "allowed_types": [
+        "cytokine",
+        "inflammatory",
+        "tumor_marker",
+        "genetic",
+        "protein",
+        "metabolic",
+        "microRNA",
+        "other"
+      ],
+      "drop_if_sentence_not_in_abstract": true,
+      "drop_empty_fields": true
+    }
+  }
+}
