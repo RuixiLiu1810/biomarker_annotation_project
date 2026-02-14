@@ -11,6 +11,7 @@
 - 可选 DeepSeek normalize（标准化 biomarker 名称）
 - 统计 biomarker 在文章中的出现频次（按文章去重）
 - 所有产物统一输出到 `output/`
+- 可进一步导入cytoscape软件生成PPI网络
 
 说明：PPI network 步骤已从主流程移除。
 
