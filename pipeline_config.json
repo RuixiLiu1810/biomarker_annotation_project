@@ -3,7 +3,7 @@
     "enable_fetch_abstract": true,
     "enable_annotation": true,
     "fetch_mode": "pmid_csv",
-    "input_csv": "../csv-myopiaORne-set.csv",
+    "input_csv": "./csv-myopiaORne-set.csv",
     "output_csv": "output/abstract_filled.csv",
     "pubmed": {
       "email": "your_email@example.com",
@@ -17,7 +17,7 @@
     }
   },
   "annotation": {
-    "input_file": "../csv-myopiaORne-set.csv",
+    "input_file": "./csv-myopiaORne-set.csv",
     "output_file": "output/biomarker_data.csv",
     "failure_file": "output/biomarker_data.failures.csv",
     "abstract_column": "Abstract",
